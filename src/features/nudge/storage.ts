@@ -1,9 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { MAX_HISTORY_ITEMS } from './constants';
-import { DailyTokenUsage, OutputLanguage, StoredNudgeHistoryItem } from './types';
+import { DailyTokenUsage } from './types';
 
-const HISTORY_STORAGE_KEY = 'blinkko:nudge-history:v1';
 const DAILY_USAGE_PREFIX = 'blinkko:token-usage:v1:';
 
 function getLocalDateKey(date = new Date()): string {
@@ -12,52 +10,6 @@ function getLocalDateKey(date = new Date()): string {
   const day = String(date.getDate()).padStart(2, '0');
 
   return `${year}-${month}-${day}`;
-}
-
-export function normalizeNudgeText(text: string): string {
-  return text.replace(/\s+/g, ' ').replace(/[^\p{L}\p{N}\s]/gu, '').trim().toLowerCase();
-}
-
-export function summarizeNudge(text: string, language: OutputLanguage): string {
-  const normalized = text.replace(/\s+/g, ' ').trim();
-  const maxLength = language === 'zh' ? 48 : 96;
-
-  return normalized.length <= maxLength
-    ? normalized
-    : `${normalized.slice(0, maxLength).trim()}...`;
-}
-
-export async function getStoredHistory(): Promise<StoredNudgeHistoryItem[]> {
-  const raw = await AsyncStorage.getItem(HISTORY_STORAGE_KEY);
-
-  if (!raw) {
-    return [];
-  }
-
-  try {
-    const parsed = JSON.parse(raw) as StoredNudgeHistoryItem[];
-
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export async function appendToHistory(
-  text: string,
-  language: OutputLanguage,
-): Promise<StoredNudgeHistoryItem[]> {
-  const existing = await getStoredHistory();
-
-  const nextItem: StoredNudgeHistoryItem = {
-    normalizedText: normalizeNudgeText(text),
-    summary: summarizeNudge(text, language),
-  };
-
-  const nextHistory = [nextItem, ...existing].slice(0, MAX_HISTORY_ITEMS);
-  await AsyncStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(nextHistory));
-
-  return nextHistory;
 }
 
 export async function getDailyTokenUsage(date = new Date()): Promise<DailyTokenUsage> {

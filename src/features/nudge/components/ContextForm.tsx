@@ -7,8 +7,8 @@ import {
   PERSONALITY_OPTIONS,
   TIME_OF_DAY_OPTIONS,
   WEATHER_OPTIONS,
-  theme,
 } from '../constants';
+import { theme } from '../../../theme';
 import {
   BlinkkoPersonality,
   NudgeContext,
@@ -20,6 +20,8 @@ export interface ContextFormProps {
   context: NudgeContext;
   disabled?: boolean;
   interestsValue: string;
+  onFieldBlur: () => void;
+  onFieldFocus: (field: 'lastSocialHours' | 'interests') => void;
   onGlowIndexChange: (value: number) => void;
   onInterestsChange: (value: string) => void;
   onLastSocialHoursChange: (value: string) => void;
@@ -80,6 +82,8 @@ export function ContextForm({
   context,
   disabled = false,
   interestsValue,
+  onFieldBlur,
+  onFieldFocus,
   onGlowIndexChange,
   onInterestsChange,
   onLastSocialHoursChange,
@@ -150,7 +154,9 @@ export function ContextForm({
         <TextInput
           editable={!disabled}
           keyboardType="number-pad"
+          onBlur={onFieldBlur}
           onChangeText={onLastSocialHoursChange}
+          onFocus={() => onFieldFocus('lastSocialHours')}
           style={[styles.input, disabled && styles.inputDisabled]}
           value={String(context.lastSocialHoursAgo)}
         />
@@ -161,7 +167,9 @@ export function ContextForm({
         <TextInput
           autoCapitalize="none"
           editable={!disabled}
+          onBlur={onFieldBlur}
           onChangeText={onInterestsChange}
+          onFocus={() => onFieldFocus('interests')}
           style={[styles.input, styles.interestsInput, disabled && styles.inputDisabled]}
           value={interestsValue}
         />

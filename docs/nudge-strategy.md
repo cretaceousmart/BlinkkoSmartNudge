@@ -2,18 +2,21 @@
 
 ## 1. Prompt design and multilingual support
 
-The prompt is split into two parts:
+The prompt is built as one dynamic instruction block per request.
 
-- `system prompt`: stores stable rules for Blinkko's voice and safety constraints
-- `user prompt`: carries dynamic runtime context such as GI, weather, time, interests, and recent nudge history
+That single prompt combines:
 
-This split keeps the brand voice consistent while making the business context easy to change without rewriting the whole instruction set.
+- an identity block that includes Blinkko's stable role and the active personality mode
+- a task block that includes both the generation goal and the current app state
+- a context block that turns the current `glowIndex` and `giZone` into a direct user-state description for this request
+- a separate output-rules block for language and plain-text formatting
 
 ### Why this design works
 
-- Blinkko's tone stays stable across requests because the identity rules live in one place.
-- Context stays structured, so it is easy to reason about why a specific nudge was generated.
-- Future A/B tests become simpler because tone rules and data inputs are separated.
+- The model sees the exact current situation in one place instead of reconstructing intent across multiple prompt layers.
+- The task and runtime state stay coupled, so the model has less reason to drift into generic or invented suggestions.
+- GI is injected as the current user's state, so the model does not have to infer tone from an abstract policy statement.
+- The request stays compact while still keeping Blinkko's voice and guardrails clear.
 
 ### Tone policy
 
@@ -27,8 +30,9 @@ The prompt also requires:
 - third-person Blinkko voice
 - 1 to 2 short sentences
 - concrete, situational advice
+- plain-text output with no labels or markdown
 - no commanding or judgmental language
-- avoidance of repeated wording and repeated suggestion patterns
+- avoidance of invented details or off-context suggestions
 
 ### Multi-language support
 
@@ -36,23 +40,17 @@ The take-home demo keeps the UI in English by default and exposes a lightweight 
 
 To support more languages later, the same prompt structure can be preserved:
 
-- keep semantic rules in the system prompt
-- add a `language` or `locale` field in the runtime context
-- instruct the model to preserve tone policy while only changing output language
+- keep the same prompt structure
+- switch only the language guidance line
+- keep GI, personality, and runtime context logic unchanged
 
-That approach keeps Blinkko's persona stable across languages instead of rewriting the whole prompt per locale.
+That approach keeps Blinkko's persona stable across languages instead of maintaining separate prompt templates per locale.
 
 ## 2. Avoiding repetition and notification fatigue
 
-The prototype demonstrates a lightweight anti-repeat strategy suitable for a take-home:
+The prototype currently keeps generation focused on the immediate task state and does not feed prior nudge history back into the runtime request.
 
-- store the latest 5 nudges locally
-- send the latest 3 summaries back into the prompt
-- instruct the model to avoid repeated wording and repeated suggestion types
-- detect exact normalized duplicates locally
-- if a duplicate happens, make one rewrite pass with a stricter instruction
-
-For a production Blinkko system, I would add a second layer of delivery policy on top of content generation:
+If Blinkko needed to send multiple nudges in one day, I would add a second delivery-policy layer on top of content generation:
 
 - per-zone daily caps
 - cooldown windows between nudges
@@ -85,6 +83,7 @@ Because the input schema is fixed and small, I did not add pre-request token est
 - persist that usage locally by local calendar day
 - show a soft warning at `8000` tokens
 - disable generation at `12000` tokens for the day
+- keep the first-pass prompt stable and compact so the request body is easier to cache and reason about
 
 This is intentionally a demo-friendly controller rather than a production billing system.
 

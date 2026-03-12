@@ -60,11 +60,13 @@ source ~/.nvm/nvm.sh && nvm use 20.19.4
 
 The implementation stays feature-first inside `src/features/nudge/`.
 
-- `prompt.ts`: builds the stable system prompt and structured user prompt
+- `NudgeScreen.tsx`: feature-level screen container that wires the page together
+- `prompt.ts`: builds one dynamic prompt directly from the current app state
 - `service.ts`: calls DashScope, handles streaming, timeout, retry, and fallback to non-streaming
-- `storage.ts`: persists recent nudge history and local daily token usage
-- `useNudgeGenerator.ts`: orchestrates generation, duplicate rewrite, and local token control
+- `storage.ts`: persists local daily token usage
+- `hooks/`: keeps feature hooks separate from the screen and leaf components
 - `components/`: keeps UI pieces small and presentation-focused
+- `src/theme/`: stores shared visual tokens outside any single feature
 
 `App.tsx` only wires the safe area provider and renders the single screen.
 
@@ -76,7 +78,7 @@ The implementation stays feature-first inside `src/features/nudge/`.
 - Streaming nudge display with fallback to non-streaming JSON mode
 - Error state and loading state inside the fixed nudge message panel
 - Local token accounting with soft and hard demo limits, plus a test-only reset control
-- Lightweight duplicate avoidance using recent history and a second-pass rewrite
+- A single dynamic prompt built from the current structured app state
 - English-first demo flow with a lightweight `EN` / `中文` toggle in the message panel
 
 ## What Is Intentionally Out Of Scope
@@ -85,7 +87,7 @@ The implementation stays feature-first inside `src/features/nudge/`.
 - Push notification scheduling or background delivery
 - BLE device integration
 - Full app localization
-- Formal automated test suite beyond lightweight manual verification
+- Formal automated test coverage beyond lightweight manual verification
 
 ## Demo-Only Security Note
 
@@ -97,7 +99,6 @@ This prototype reads `EXPO_PUBLIC_DASHSCOPE_API_KEY` on the client so the review
 - Change weather or time of day and confirm the advice becomes more concrete.
 - Switch personality and confirm the writing style changes.
 - Toggle `EN` / `中文` in the message panel and confirm the next generation follows the selected language.
-- Trigger repeated generations and confirm exact duplicate text is avoided when possible.
 - Confirm the token counter updates after each request and that `Clear` resets the local daily total.
 - Confirm the soft token warning and hard token lockout appear after repeated calls.
 

@@ -21,11 +21,6 @@ export interface NudgeResult {
   usageTotalTokens: number;
 }
 
-export interface StoredNudgeHistoryItem {
-  normalizedText: string;
-  summary: string;
-}
-
 export interface DailyTokenUsage {
   date: string;
   totalTokens: number;
@@ -33,6 +28,4 @@ export interface DailyTokenUsage {
 
 export interface NudgeRequestPayload {
   context: NudgeContext;
-  recentHistory: StoredNudgeHistoryItem[];
-  rewriteInstruction?: string;
 }

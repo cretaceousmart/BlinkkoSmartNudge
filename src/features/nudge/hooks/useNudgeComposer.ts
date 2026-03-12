@@ -4,14 +4,14 @@ import {
   clampGlowIndex,
   DEFAULT_CONTEXT,
   deriveGiZone,
-} from './constants';
+} from '../constants';
 import {
   BlinkkoPersonality,
   NudgeContext,
   OutputLanguage,
   TimeOfDay,
   Weather,
-} from './types';
+} from '../types';
 
 function parseInterestsInput(value: string): string[] {
   return value

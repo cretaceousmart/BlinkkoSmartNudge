@@ -4,11 +4,7 @@ import {
   DEFAULT_MODEL,
   REQUEST_TIMEOUT_MS,
 } from './constants';
-import {
-  buildReferenceExamples,
-  buildSystemPrompt,
-  buildUserPrompt,
-} from './prompt';
+import { buildNudgePrompt } from './prompt';
 import {
   describeResponseIssue,
   extractTextFromEnvelope,
@@ -34,8 +30,17 @@ class ApiError extends Error {
 }
 
 interface GenerateNudgeArgs extends NudgeRequestPayload {
-  signal?: AbortSignal;
   onDelta?: (partialText: string) => void;
+}
+
+interface DashScopeResponsesRequestBody {
+  model: string;
+  stream: boolean;
+  enable_thinking: boolean;
+  input: Array<{
+    role: 'user';
+    content: string;
+  }>;
 }
 
 function getApiKey(): string | undefined {
@@ -57,20 +62,21 @@ function getResponsesEndpoint(): string {
   return `${getDashScopeBaseUrl()}/responses`;
 }
 
-function buildRequestBody(payload: NudgeRequestPayload, stream: boolean) {
+function buildRequestBody(
+  payload: NudgeRequestPayload,
+  options: {
+    model?: string;
+    stream: boolean;
+  },
+): DashScopeResponsesRequestBody {
   return {
-    model: getModel(),
-    stream,
+    model: options.model ?? DEFAULT_MODEL,
+    stream: options.stream,
     enable_thinking: false,
-    instructions: buildSystemPrompt(payload.context.outputLanguage),
     input: [
       {
-        role: 'developer',
-        content: buildReferenceExamples(),
-      },
-      {
         role: 'user',
-        content: buildUserPrompt(payload),
+        content: buildNudgePrompt(payload.context),
       },
     ],
   };
@@ -94,7 +100,7 @@ async function extractErrorMessage(response: Response): Promise<string> {
   }
 }
 
-function createRequestSignal(externalSignal?: AbortSignal): {
+function createRequestSignal(): {
   signal: AbortSignal;
   cleanup: () => void;
 } {
@@ -103,14 +109,10 @@ function createRequestSignal(externalSignal?: AbortSignal): {
     controller.abort();
   }, REQUEST_TIMEOUT_MS);
 
-  const handleAbort = () => controller.abort();
-  externalSignal?.addEventListener('abort', handleAbort, { once: true });
-
   return {
     signal: controller.signal,
     cleanup: () => {
       clearTimeout(timeoutId);
-      externalSignal?.removeEventListener('abort', handleAbort);
     },
   };
 }
@@ -134,7 +136,7 @@ async function handleJsonResponse(response: Response): Promise<NudgeResult> {
 
 async function requestOnce(
   payload: NudgeRequestPayload,
-  options: { signal?: AbortSignal; onDelta?: (partialText: string) => void; stream: boolean },
+  options: { onDelta?: (partialText: string) => void; stream: boolean },
 ): Promise<NudgeResult> {
   const apiKey = getApiKey();
 
@@ -145,7 +147,7 @@ async function requestOnce(
     );
   }
 
-  const requestSignal = createRequestSignal(options.signal);
+  const requestSignal = createRequestSignal();
 
   try {
     const response = await expoFetch(getResponsesEndpoint(), {
@@ -155,7 +157,10 @@ async function requestOnce(
         Authorization: `Bearer ${apiKey}`,
         ...(options.stream ? { Accept: 'text/event-stream' } : {}),
       },
-      body: JSON.stringify(buildRequestBody(payload, options.stream)),
+      body: JSON.stringify(buildRequestBody(payload, {
+        model: getModel(),
+        stream: options.stream,
+      })),
       signal: requestSignal.signal,
     });
 
@@ -203,7 +208,6 @@ export function hasConfiguredDashScopeKey(): boolean {
 }
 
 export async function generateNudge({
-  signal,
   onDelta,
   ...payload
 }: GenerateNudgeArgs): Promise<NudgeResult> {
@@ -218,7 +222,6 @@ export async function generateNudge({
     for (let attempt = 0; attempt <= mode.retryCount; attempt += 1) {
       try {
         return await requestOnce(payload, {
-          signal,
           onDelta: mode.stream ? onDelta : undefined,
           stream: mode.stream,
         });

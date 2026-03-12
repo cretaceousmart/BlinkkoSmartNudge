@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { theme } from '../constants';
+import { theme } from '../../../theme';
 import { OutputLanguage } from '../types';
 
 interface NudgeMessagePanelProps {
@@ -35,7 +35,9 @@ export function NudgeMessagePanel({
       <View style={styles.header}>
         <View style={styles.brandRow}>
           <View style={[styles.brandDot, isError && styles.brandDotError]} />
-          <Text style={[styles.brandText, isError && styles.brandTextError]}>Blinkko</Text>
+          <Text style={[styles.brandText, isError && styles.brandTextError]}>
+            Blinkko Nudge
+          </Text>
         </View>
 
         <Pressable

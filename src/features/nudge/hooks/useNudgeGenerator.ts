@@ -3,41 +3,31 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   TOKEN_HARD_LIMIT,
   TOKEN_SOFT_LIMIT,
-} from './constants';
-import { generateNudge, hasConfiguredDashScopeKey } from './service';
+} from '../constants';
+import { generateNudge, hasConfiguredDashScopeKey } from '../service';
 import {
   addDailyTokenUsage,
-  appendToHistory,
   clearDailyTokenUsage,
   getDailyTokenUsage,
-  getStoredHistory,
-  normalizeNudgeText,
-} from './storage';
+} from '../storage';
 import {
   GenerationState,
   NudgeContext,
   NudgeResult,
-  StoredNudgeHistoryItem,
-} from './types';
+} from '../types';
 
 export function useNudgeGenerator() {
   const [isHydrated, setIsHydrated] = useState(false);
   const [generationState, setGenerationState] = useState<GenerationState>('idle');
   const [streamingText, setStreamingText] = useState('');
   const [result, setResult] = useState<NudgeResult | null>(null);
-  const [history, setHistory] = useState<StoredNudgeHistoryItem[]>([]);
   const [dailyTokenTotal, setDailyTokenTotal] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     async function loadPersistedState() {
       try {
-        const [storedHistory, usage] = await Promise.all([
-          getStoredHistory(),
-          getDailyTokenUsage(),
-        ]);
-
-        setHistory(storedHistory);
+        const usage = await getDailyTokenUsage();
         setDailyTokenTotal(usage.totalTokens);
       } catch {
       } finally {
@@ -82,36 +72,16 @@ export function useNudgeGenerator() {
       setStreamingText('');
       setErrorMessage(null);
 
-      const runGeneration = async (rewriteInstruction?: string): Promise<NudgeResult> =>
-        generateNudge({
+      try {
+        const nextResult = await generateNudge({
           context,
-          recentHistory: history.slice(0, 3),
-          rewriteInstruction,
           onDelta: (partialText) => setStreamingText(partialText),
         });
-
-      try {
-        let firstPass = await runGeneration();
-        let usage = await addDailyTokenUsage(firstPass.usageTotalTokens);
+        const usage = await addDailyTokenUsage(nextResult.usageTotalTokens);
         setDailyTokenTotal(usage.totalTokens);
-
-        const duplicate = history.some(
-          (item) => item.normalizedText === normalizeNudgeText(firstPass.text),
-        );
-
-        if (duplicate) {
-          firstPass = await runGeneration(
-            'Rewrite the nudge with a noticeably different concrete suggestion and different wording.',
-          );
-          usage = await addDailyTokenUsage(firstPass.usageTotalTokens);
-          setDailyTokenTotal(usage.totalTokens);
-        }
-
-        const nextHistory = await appendToHistory(firstPass.text, context.outputLanguage);
-        setHistory(nextHistory);
-        setResult(firstPass);
+        setResult(nextResult);
         setGenerationState('success');
-        setStreamingText(firstPass.text);
+        setStreamingText(nextResult.text);
         setErrorMessage(null);
       } catch (error) {
         setGenerationState('error');
@@ -122,7 +92,7 @@ export function useNudgeGenerator() {
         );
       }
     },
-    [hardLimitReached, hasApiKey, history, isHydrated],
+    [hardLimitReached, hasApiKey, isHydrated],
   );
 
   const resetDailyUsage = useCallback(async () => {

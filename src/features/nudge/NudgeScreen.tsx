@@ -1,22 +1,33 @@
+import { useEffect, useRef, useState } from 'react';
 import {
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
+  type KeyboardEvent,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
-  theme,
   TOKEN_HARD_LIMIT,
 } from './constants';
 import { ContextForm } from './components/ContextForm';
 import { NudgeMessagePanel } from './components/NudgeMessagePanel';
-import { useNudgeComposer } from './useNudgeComposer';
-import { useNudgeGenerator } from './useNudgeGenerator';
+import { useNudgeComposer } from './hooks/useNudgeComposer';
+import { useNudgeGenerator } from './hooks/useNudgeGenerator';
+import { theme } from '../../theme';
+
+type FocusedField = 'lastSocialHours' | 'interests' | null;
 
 export function NudgeScreen() {
+  const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ScrollView>(null);
+  const [focusedField, setFocusedField] = useState<FocusedField>(null);
+  const [keyboardInset, setKeyboardInset] = useState(0);
   const {
     context,
     interestsValue,
@@ -47,94 +58,153 @@ export function NudgeScreen() {
   const isMessageActive = Boolean(errorMessage || displayedText || isGenerating);
   const budgetText = `${dailyTokenTotal.toLocaleString()} / ${TOKEN_HARD_LIMIT.toLocaleString()} tokens`;
 
+  const scrollFocusedFieldIntoView = () => {
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    });
+  };
+
+  useEffect(() => {
+    if (!focusedField || keyboardInset === 0) {
+      return;
+    }
+
+    scrollFocusedFieldIntoView();
+  }, [focusedField, keyboardInset]);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const handleKeyboardShow = (event: KeyboardEvent) => {
+      const nextInset = Math.max(0, event.endCoordinates.height - insets.bottom);
+
+      setKeyboardInset(nextInset);
+    };
+
+    const handleKeyboardHide = () => {
+      setKeyboardInset(0);
+    };
+
+    const showSubscription = Keyboard.addListener(showEvent, handleKeyboardShow);
+    const hideSubscription = Keyboard.addListener(hideEvent, handleKeyboardHide);
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription.remove();
+    };
+  }, [insets.bottom]);
+
+  const handleFieldFocus = (field: Exclude<FocusedField, null>) => {
+    setFocusedField(field);
+
+    if (keyboardInset > 0) {
+      scrollFocusedFieldIntoView();
+    }
+  };
+
+  const handleFieldBlur = () => {
+    setFocusedField(null);
+  };
+
   return (
     <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={styles.safeArea}>
-      <View
-        style={[
-          styles.container,
-          {
-            paddingBottom: 8,
-            paddingHorizontal: 16,
-            paddingTop: 10,
-          },
-        ]}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 6 : 0}
+        style={styles.keyboardAvoider}
       >
-        <NudgeMessagePanel
-          active={isMessageActive}
-          isLoading={isGenerating}
-          message={panelMessage}
-          onToggleLanguage={() => setOutputLanguage(context.outputLanguage === 'en' ? 'zh' : 'en')}
-          outputLanguage={context.outputLanguage}
-          toggleDisabled={isGenerating}
-          tone={errorMessage ? 'error' : 'default'}
-        />
-
-        <ScrollView
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          style={styles.formScroll}
-          showsVerticalScrollIndicator={false}
+        <View
+          style={[
+            styles.container,
+            {
+              paddingBottom: 8,
+              paddingHorizontal: 16,
+              paddingTop: 10,
+            },
+          ]}
         >
-          <View style={styles.stage}>
-            <View style={styles.formCard}>
-              <ContextForm
-                context={context}
-                disabled={formDisabled}
-                interestsValue={interestsValue}
-                onGlowIndexChange={setGlowIndex}
-                onInterestsChange={setInterests}
-                onLastSocialHoursChange={setLastSocialHours}
-                onPersonalityChange={setPersonality}
-                onTimeOfDayChange={setTimeOfDay}
-                onWeatherChange={setWeather}
-              />
-            </View>
-          </View>
-        </ScrollView>
+          <NudgeMessagePanel
+            active={isMessageActive}
+            isLoading={isGenerating}
+            message={panelMessage}
+            onToggleLanguage={() => setOutputLanguage(context.outputLanguage === 'en' ? 'zh' : 'en')}
+            outputLanguage={context.outputLanguage}
+            toggleDisabled={isGenerating}
+            tone={errorMessage ? 'error' : 'default'}
+          />
 
-        <View style={styles.buttonBar}>
-          <View style={styles.budgetRow}>
-            <Text
-              style={[
-                styles.budgetText,
-                hardLimitReached
-                  ? styles.budgetTextError
-                  : softLimitReached
-                    ? styles.budgetTextWarning
-                    : null,
-              ]}
-            >
-              {budgetText}
-            </Text>
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+            keyboardShouldPersistTaps="handled"
+            ref={scrollRef}
+            style={styles.formScroll}
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.stage}>
+              <View style={styles.formCard}>
+                <ContextForm
+                  context={context}
+                  disabled={formDisabled}
+                  interestsValue={interestsValue}
+                  onFieldBlur={handleFieldBlur}
+                  onFieldFocus={handleFieldFocus}
+                  onGlowIndexChange={setGlowIndex}
+                  onInterestsChange={setInterests}
+                  onLastSocialHoursChange={setLastSocialHours}
+                  onPersonalityChange={setPersonality}
+                  onTimeOfDayChange={setTimeOfDay}
+                  onWeatherChange={setWeather}
+                />
+              </View>
+            </View>
+          </ScrollView>
+
+          <View style={styles.buttonBar}>
+            <View style={styles.budgetRow}>
+              <Text
+                style={[
+                  styles.budgetText,
+                  hardLimitReached
+                    ? styles.budgetTextError
+                    : softLimitReached
+                      ? styles.budgetTextWarning
+                      : null,
+                ]}
+              >
+                {budgetText}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                disabled={isGenerating || dailyTokenTotal === 0}
+                onPress={() => {
+                  void resetDailyUsage();
+                }}
+                style={[
+                  styles.clearButton,
+                  (isGenerating || dailyTokenTotal === 0) && styles.clearButtonDisabled,
+                ]}
+              >
+                <Text style={styles.clearButtonText}>Clear</Text>
+              </Pressable>
+            </View>
+
             <Pressable
               accessibilityRole="button"
-              disabled={isGenerating || dailyTokenTotal === 0}
+              disabled={generateDisabled}
               onPress={() => {
-                void resetDailyUsage();
+                void generate(context);
               }}
-              style={[
-                styles.clearButton,
-                (isGenerating || dailyTokenTotal === 0) && styles.clearButtonDisabled,
-              ]}
+              style={[styles.button, generateDisabled && styles.buttonDisabled]}
             >
-              <Text style={styles.clearButtonText}>Clear</Text>
+              <Text style={styles.buttonText}>
+                {!isHydrated ? 'Loading...' : isGenerating ? 'Generating...' : 'Generate'}
+              </Text>
             </Pressable>
           </View>
-
-          <Pressable
-            accessibilityRole="button"
-            disabled={generateDisabled}
-            onPress={() => {
-              void generate(context);
-            }}
-            style={[styles.button, generateDisabled && styles.buttonDisabled]}
-          >
-            <Text style={styles.buttonText}>
-              {!isHydrated ? 'Loading...' : isGenerating ? 'Generating...' : 'Generate'}
-            </Text>
-          </Pressable>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -142,6 +212,9 @@ export function NudgeScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     backgroundColor: theme.background,
+    flex: 1,
+  },
+  keyboardAvoider: {
     flex: 1,
   },
   container: {

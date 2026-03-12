@@ -9,23 +9,7 @@ import {
 export const TOKEN_SOFT_LIMIT = 8000;
 export const TOKEN_HARD_LIMIT = 12000;
 export const REQUEST_TIMEOUT_MS = 10_000;
-export const MAX_HISTORY_ITEMS = 5;
-export const MAX_PROMPT_HISTORY_ITEMS = 3;
 export const DEFAULT_MODEL = 'qwen3.5-plus';
-
-export const theme = {
-  background: '#fff8f1',
-  surface: '#ffffff',
-  surfaceMuted: '#fff1e2',
-  primary: '#ff7a1a',
-  primaryDark: '#ca5b08',
-  text: '#2d1a0e',
-  textMuted: '#8a6650',
-  border: '#f2d3ba',
-  danger: '#c24627',
-  warning: '#9b5a00',
-  info: '#8a6650',
-};
 
 export const GI_ZONE_METADATA: Record<
   GiZone,
