@@ -1,5 +1,13 @@
 # Blinkko Smart Nudge
 
+## Demo Video
+
+[Watch the demo video (GitHub Release)](https://github.com/cretaceousmart/BlinkkoSmartNudge/releases/download/demo/Blinkko.Demo.-Jie.mov)
+
+## Design Doc
+
+[Read the nudge strategy document](docs/nudge-strategy.md)
+
 ## 技术选型
 
 - `Expo + React Native`：便于快速搭建可运行的移动端 demo，也符合题目的技术方向。
@@ -54,5 +62,3 @@ npm run start
 - `EXPO_PUBLIC_302AI_REASONING_EFFORT`：推理强度
 
 当前为了方便本地运行，项目直接在客户端读取环境变量调用接口。若用于正式产品，应改为通过后端或 proxy 转发请求。
-
-设计文档见 [docs/nudge-strategy.md](/Users/cretaceous/JieLi/BlinkkoSmartNudge/docs/nudge-strategy.md)。
