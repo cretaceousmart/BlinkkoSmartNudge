@@ -1,4 +1,12 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
 import { theme } from '../../../theme';
 import { OutputLanguage } from '../types';
@@ -7,7 +15,9 @@ interface NudgeMessagePanelProps {
   active: boolean;
   isLoading: boolean;
   message: string;
+  thinkingEnabled: boolean;
   outputLanguage: OutputLanguage;
+  onToggleThinking: () => void;
   onToggleLanguage: () => void;
   toggleDisabled?: boolean;
   tone?: 'default' | 'error';
@@ -17,13 +27,34 @@ export function NudgeMessagePanel({
   active,
   isLoading,
   message,
+  thinkingEnabled,
   outputLanguage,
+  onToggleThinking,
   onToggleLanguage,
   toggleDisabled = false,
   tone = 'default',
 }: NudgeMessagePanelProps) {
   const isError = tone === 'error';
-  const textToRender = message || (isLoading ? '...' : '');
+  const hasMessage = Boolean(message);
+  const shouldShowLoadingIndicator = isLoading && !hasMessage;
+  const contentScrollRef = useRef<ScrollView>(null);
+  const thinkingButtonText = outputLanguage === 'en'
+    ? thinkingEnabled
+      ? 'Think On'
+      : 'Think Off'
+    : thinkingEnabled
+      ? '思考开'
+      : '思考关';
+
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+
+    requestAnimationFrame(() => {
+      contentScrollRef.current?.scrollToEnd({ animated: true });
+    });
+  }, [active, message]);
 
   return (
     <View
@@ -40,26 +71,73 @@ export function NudgeMessagePanel({
           </Text>
         </View>
 
-        <Pressable
-          accessibilityLabel={`Switch output language. Current language: ${
-            outputLanguage === 'en' ? 'English' : 'Chinese'
-          }.`}
-          accessibilityRole="button"
-          disabled={toggleDisabled}
-          onPress={onToggleLanguage}
-          style={[
-            styles.languageButton,
-            toggleDisabled && styles.languageButtonDisabled,
-          ]}
-        >
-          <Text style={styles.languageButtonText}>
-            {outputLanguage === 'en' ? 'EN' : '中文'}
-          </Text>
-        </Pressable>
+        <View style={styles.controlsRow}>
+          <Pressable
+            accessibilityLabel={`Toggle thinking mode. Current mode: ${
+              thinkingEnabled ? 'on' : 'off'
+            }.`}
+            accessibilityRole="button"
+            disabled={toggleDisabled}
+            onPress={onToggleThinking}
+            style={[
+              styles.iconButton,
+              styles.thinkingButton,
+              thinkingEnabled && styles.thinkingButtonActive,
+              toggleDisabled && styles.controlDisabled,
+            ]}
+          >
+            <Text
+              style={[
+                styles.languageButtonText,
+                thinkingEnabled && styles.thinkingButtonTextActive,
+              ]}
+            >
+              {thinkingButtonText}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityLabel={`Switch output language. Current language: ${
+              outputLanguage === 'en' ? 'English' : 'Chinese'
+            }.`}
+            accessibilityRole="button"
+            disabled={toggleDisabled}
+            onPress={onToggleLanguage}
+            style={[
+              styles.iconButton,
+              toggleDisabled && styles.controlDisabled,
+            ]}
+          >
+            <Text style={styles.languageButtonText}>
+              {outputLanguage === 'en' ? 'EN' : '中文'}
+            </Text>
+          </Pressable>
+        </View>
       </View>
 
       {active ? (
-        <Text style={[styles.messageText, isError && styles.messageTextError]}>{textToRender}</Text>
+        <ScrollView
+          contentContainerStyle={styles.contentScrollBody}
+          nestedScrollEnabled
+          ref={contentScrollRef}
+          showsVerticalScrollIndicator
+          style={styles.contentScroll}
+        >
+          {shouldShowLoadingIndicator ? (
+            <View style={styles.loadingIndicatorRow}>
+              <ActivityIndicator color={theme.primary} size="small" />
+            </View>
+          ) : null}
+          {hasMessage ? (
+            <Text
+              style={[
+                styles.messageText,
+                isError && styles.messageTextError,
+              ]}
+            >
+              {message}
+            </Text>
+          ) : null}
+        </ScrollView>
       ) : (
         <View style={styles.idleSpacer} />
       )}
@@ -114,7 +192,11 @@ const styles = StyleSheet.create({
   brandTextError: {
     color: theme.danger,
   },
-  languageButton: {
+  controlsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  iconButton: {
     alignItems: 'center',
     backgroundColor: '#f1ede7',
     borderRadius: 999,
@@ -123,13 +205,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  languageButtonDisabled: {
+  thinkingButton: {
+    minWidth: 78,
+  },
+  thinkingButtonActive: {
+    backgroundColor: '#ffe1c4',
+  },
+  controlDisabled: {
     opacity: 0.5,
   },
   languageButtonText: {
     color: theme.textMuted,
     fontSize: 11,
     fontWeight: '800',
+  },
+  thinkingButtonTextActive: {
+    color: theme.primaryDark,
+  },
+  contentScroll: {
+    maxHeight: 240,
+  },
+  contentScrollBody: {
+    paddingBottom: 2,
+  },
+  loadingIndicatorRow: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 62,
   },
   messageText: {
     color: theme.text,

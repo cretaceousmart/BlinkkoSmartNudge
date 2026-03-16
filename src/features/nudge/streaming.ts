@@ -12,11 +12,15 @@ export interface ResponseEnvelope {
   } | null;
   usage?: {
     total_tokens?: number;
-  };
+  } | null;
   output?: Array<{
     status?: string;
     role?: string;
     type?: string;
+    summary?: Array<{
+      type?: string;
+      text?: string;
+    }>;
     content?: Array<{
       type?: string;
       text?: string;
@@ -39,6 +43,18 @@ interface ResponsesApiOutputTextDeltaEvent {
 
 interface ResponsesApiOutputTextDoneEvent {
   type: 'response.output_text.done';
+  text?: string;
+}
+
+interface ResponsesApiReasoningSummaryTextDeltaEvent {
+  type: 'response.reasoning_summary_text.delta';
+  delta?: string;
+  summary_index?: number;
+}
+
+interface ResponsesApiReasoningSummaryTextDoneEvent {
+  type: 'response.reasoning_summary_text.done';
+  summary_index?: number;
   text?: string;
 }
 
@@ -85,6 +101,8 @@ type ResponsesApiStreamEvent =
   | ResponsesApiErrorEvent
   | ResponsesApiOutputTextDeltaEvent
   | ResponsesApiOutputTextDoneEvent
+  | ResponsesApiReasoningSummaryTextDeltaEvent
+  | ResponsesApiReasoningSummaryTextDoneEvent
   | ResponsesApiResponseCompletedEvent
   | ResponsesApiResponseDoneEvent
   | ResponsesApiResponseFailedEvent
@@ -137,6 +155,24 @@ export function extractRefusalFromEnvelope(data: ResponseEnvelope): string {
     .trim();
 
   return refusal ?? '';
+}
+
+export function extractReasoningSummaryFromEnvelope(data: ResponseEnvelope): string {
+  const summary = data.output
+    ?.filter((item) => item.type === 'reasoning')
+    .flatMap((item) => item.summary ?? [])
+    .map((part) => {
+      if (typeof part.text === 'string') {
+        return part.text;
+      }
+
+      return '';
+    })
+    .filter(Boolean)
+    .join('\n\n')
+    .trim();
+
+  return summary ?? '';
 }
 
 export function describeResponseIssue(data: ResponseEnvelope): string | null {
@@ -195,6 +231,7 @@ function extractEventData(block: string): string | null {
 export async function parseResponsesSseStream(
   response: Response,
   onDelta?: (partialText: string) => void,
+  onReasoningSummaryDelta?: (partialSummaryText: string) => void,
 ): Promise<NudgeResult> {
   if (!response.body || typeof response.body.getReader !== 'function') {
     throw new StreamingUnsupportedError();
@@ -207,7 +244,22 @@ export async function parseResponsesSseStream(
   let textFromContentPartDone = '';
   let finalTextFromDoneEvent = '';
   let refusalText = '';
+  let reasoningSummaryFromDoneEvent = '';
   let finalEnvelope: ResponseEnvelope | undefined;
+  const reasoningSummaryParts: string[] = [];
+
+  const emitReasoningSummary = () => {
+    const nextSummary = reasoningSummaryParts.filter(Boolean).join('\n\n').trim();
+    onReasoningSummaryDelta?.(nextSummary);
+  };
+
+  const getSummaryIndex = (summaryIndex?: number): number => {
+    if (typeof summaryIndex === 'number' && summaryIndex >= 0) {
+      return summaryIndex;
+    }
+
+    return 0;
+  };
 
   const consumeEventBlock = (block: string) => {
     const rawData = extractEventData(block);
@@ -239,6 +291,29 @@ export async function parseResponsesSseStream(
       typeof event.text === 'string'
     ) {
       finalTextFromDoneEvent = event.text;
+    }
+
+    if (
+      'type' in event &&
+      event.type === 'response.reasoning_summary_text.delta' &&
+      'delta' in event &&
+      typeof event.delta === 'string'
+    ) {
+      const summaryIndex = getSummaryIndex(event.summary_index);
+      reasoningSummaryParts[summaryIndex] = (reasoningSummaryParts[summaryIndex] ?? '') + event.delta;
+      emitReasoningSummary();
+    }
+
+    if (
+      'type' in event &&
+      event.type === 'response.reasoning_summary_text.done' &&
+      'text' in event &&
+      typeof event.text === 'string'
+    ) {
+      const summaryIndex = getSummaryIndex(event.summary_index);
+      reasoningSummaryParts[summaryIndex] = event.text;
+      reasoningSummaryFromDoneEvent = reasoningSummaryParts.filter(Boolean).join('\n\n').trim();
+      emitReasoningSummary();
     }
 
     if (
@@ -319,6 +394,9 @@ export async function parseResponsesSseStream(
   const resolvedText = finalEnvelope
     ? extractTextFromEnvelope(finalEnvelope) || finalTextFromDoneEvent || textFromContentPartDone || fullText
     : finalTextFromDoneEvent || textFromContentPartDone || fullText;
+  const resolvedReasoningSummary = finalEnvelope
+    ? extractReasoningSummaryFromEnvelope(finalEnvelope) || reasoningSummaryFromDoneEvent
+    : reasoningSummaryFromDoneEvent || reasoningSummaryParts.filter(Boolean).join('\n\n').trim();
 
   if (!resolvedText) {
     throw new Error(
@@ -327,6 +405,7 @@ export async function parseResponsesSseStream(
   }
 
   return {
+    reasoningSummary: resolvedReasoningSummary || undefined,
     text: resolvedText,
     usageTotalTokens: finalEnvelope?.usage?.total_tokens ?? 0,
   };

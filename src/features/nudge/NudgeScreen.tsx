@@ -49,6 +49,8 @@ export function NudgeScreen() {
     isHydrated,
     resetDailyUsage,
     softLimitReached,
+    thinkingEnabled,
+    toggleThinkingEnabled,
   } = useNudgeGenerator();
 
   const isGenerating = generationState === 'streaming';
@@ -128,8 +130,10 @@ export function NudgeScreen() {
             active={isMessageActive}
             isLoading={isGenerating}
             message={panelMessage}
+            onToggleThinking={toggleThinkingEnabled}
             onToggleLanguage={() => setOutputLanguage(context.outputLanguage === 'en' ? 'zh' : 'en')}
             outputLanguage={context.outputLanguage}
+            thinkingEnabled={thinkingEnabled}
             toggleDisabled={isGenerating}
             tone={errorMessage ? 'error' : 'default'}
           />

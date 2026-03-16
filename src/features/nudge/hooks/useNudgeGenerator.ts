@@ -4,7 +4,7 @@ import {
   TOKEN_HARD_LIMIT,
   TOKEN_SOFT_LIMIT,
 } from '../constants';
-import { generateNudge, hasConfiguredDashScopeKey } from '../service';
+import { generateNudge, hasConfigured302AiKey } from '../service';
 import {
   addDailyTokenUsage,
   clearDailyTokenUsage,
@@ -19,6 +19,7 @@ import {
 export function useNudgeGenerator() {
   const [isHydrated, setIsHydrated] = useState(false);
   const [generationState, setGenerationState] = useState<GenerationState>('idle');
+  const [thinkingEnabled, setThinkingEnabled] = useState(true);
   const [streamingText, setStreamingText] = useState('');
   const [result, setResult] = useState<NudgeResult | null>(null);
   const [dailyTokenTotal, setDailyTokenTotal] = useState(0);
@@ -38,7 +39,7 @@ export function useNudgeGenerator() {
     void loadPersistedState();
   }, []);
 
-  const hasApiKey = hasConfiguredDashScopeKey();
+  const hasApiKey = hasConfigured302AiKey();
   const hardLimitReached = dailyTokenTotal >= TOKEN_HARD_LIMIT;
   const softLimitReached = dailyTokenTotal >= TOKEN_SOFT_LIMIT;
 
@@ -58,7 +59,7 @@ export function useNudgeGenerator() {
 
       if (!hasApiKey) {
         setGenerationState('error');
-        setErrorMessage('Add EXPO_PUBLIC_DASHSCOPE_API_KEY to .env.local to enable generation.');
+        setErrorMessage('Add EXPO_PUBLIC_302AI_API_KEY to .env.local to enable generation.');
         return;
       }
 
@@ -75,6 +76,7 @@ export function useNudgeGenerator() {
       try {
         const nextResult = await generateNudge({
           context,
+          thinkingEnabled,
           onDelta: (partialText) => setStreamingText(partialText),
         });
         const usage = await addDailyTokenUsage(nextResult.usageTotalTokens);
@@ -92,7 +94,7 @@ export function useNudgeGenerator() {
         );
       }
     },
-    [hardLimitReached, hasApiKey, isHydrated],
+    [hardLimitReached, hasApiKey, isHydrated, thinkingEnabled],
   );
 
   const resetDailyUsage = useCallback(async () => {
@@ -115,5 +117,7 @@ export function useNudgeGenerator() {
     isHydrated,
     resetDailyUsage,
     softLimitReached,
+    thinkingEnabled,
+    toggleThinkingEnabled: () => setThinkingEnabled((current) => !current),
   };
 }

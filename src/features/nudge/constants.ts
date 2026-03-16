@@ -9,7 +9,9 @@ import {
 export const TOKEN_SOFT_LIMIT = 8000;
 export const TOKEN_HARD_LIMIT = 12000;
 export const REQUEST_TIMEOUT_MS = 10_000;
-export const DEFAULT_MODEL = 'qwen3.5-plus';
+export const DEFAULT_MODEL = 'gpt-5.4';
+export const DEFAULT_REASONING_EFFORT = 'medium' as const;
+export const DEFAULT_REASONING_SUMMARY = 'none' as const;
 
 export const GI_ZONE_METADATA: Record<
   GiZone,

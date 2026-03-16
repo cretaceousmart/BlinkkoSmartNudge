@@ -1,11 +1,10 @@
 import {
-  GI_ZONE_METADATA,
-  PERSONALITY_LABELS,
-} from './constants';
-import {
+  BlinkkoPersonality,
   GiZone,
   NudgeContext,
   OutputLanguage,
+  TimeOfDay,
+  Weather,
 } from './types';
 
 const LANGUAGE_GUIDANCE: Record<OutputLanguage, string> = {
@@ -13,94 +12,115 @@ const LANGUAGE_GUIDANCE: Record<OutputLanguage, string> = {
   zh: 'Respond in Simplified Chinese only.',
 };
 
-const PERSONALITY_GUIDANCE = {
-  playful:
-    'Playful: lively, curious, and a little mischievous.',
-  gentle:
-    'Gentle: calm, comforting, and emotionally aware.',
-  analytical:
-    'Analytical: observant, thoughtful, and practical.',
+const PERSONALITY_GUIDANCE: Record<BlinkkoPersonality, string> = {
+  playful: 'Playful: energetic like a puppy.',
+  gentle: 'Gentle: calm, comforting like a cat.',
+  analytical: 'Analytical: observant like an owl.',
 };
 
-const GI_ZONE_PROMPT_GUIDANCE: Record<
+const GI_ZONE_USER_PROMPT_GUIDANCE: Record<
   GiZone,
-  { range: string; userState: string; nudgeDirection: string }
+  { userState: string; pressure: string }
 > = {
   S: {
-    range: '81-100',
-    userState:
-      'The user is currently supercharged and likely open to active, proactive social energy.',
-    nudgeDirection:
-      'Offer an upbeat, outward-facing suggestion that feels exciting and easy to act on right now.',
+    userState: 'has very high social energy and is open to active social momentum',
+    pressure: 'upbeat, active, and outward-facing',
   },
   A: {
-    range: '61-80',
-    userState:
-      'The user has high social energy and is in a good position for a light push toward going out.',
-    nudgeDirection:
-      'Keep the tone upbeat and encouraging, with a realistic suggestion that helps them step outside or start a plan.',
+    userState: 'has high social energy and is in a good position for a realistic push',
+    pressure: 'encouraging and proactive, but still easy to act on',
   },
   B: {
-    range: '41-60',
-    userState:
-      'The user is in a moderate, steady state and may respond best to low-pressure social momentum.',
-    nudgeDirection:
-      'Suggest one gentle, optional social action without sounding urgent, intense, or overly comforting.',
+    userState: 'feels steady and may respond best to a light social suggestion',
+    pressure: 'light, optional, and low-pressure',
   },
   C: {
-    range: '21-40',
-    userState:
-      'The user has low social energy and may need soft encouragement that respects their current state.',
-    nudgeDirection:
-      'Keep the suggestion small, comforting, and easy to accept or skip without pressure.',
+    userState: 'has low social energy and may need gentle encouragement',
+    pressure: 'gentle, low-pressure, and easy to accept or ignore',
   },
   D: {
-    range: '0-20',
-    userState:
-      'The user is in an idle, low-energy state and likely needs quiet comfort more than a push.',
-    nudgeDirection:
-      'Use minimal nudging, avoid strong calls to action, and favor calm companionship over social activation.',
+    userState: 'has very low social energy and needs quiet comfort more than activation',
+    pressure: 'soft, comforting, and minimally demanding',
   },
 };
 
-export function buildNudgePrompt(context: NudgeContext): string {
-  const giTone = GI_ZONE_METADATA[context.giZone];
-  const giState = GI_ZONE_PROMPT_GUIDANCE[context.giZone];
-  const interestsLine =
-    context.userInterests.length > 0
-      ? `\n- Interests: ${context.userInterests.join(', ')}`
-      : '';
+const TIME_OF_DAY_PHRASES: Record<TimeOfDay, string> = {
+  morning: 'morning',
+  afternoon: 'afternoon',
+  evening: 'evening',
+  night: 'night',
+};
+
+const WEATHER_PHRASES: Record<Weather, string> = {
+  sunny: 'sunny',
+  cloudy: 'cloudy',
+  rainy: 'rainy',
+  snowy: 'snowy',
+};
+
+function formatInterestsValue(interests: string[]): string | null {
+  if (interests.length === 0) {
+    return null;
+  }
+
+  if (interests.length === 1) {
+    return interests[0] ?? null;
+  }
+
+  if (interests.length === 2) {
+    return `${interests[0] ?? ''} and ${interests[1] ?? ''}`;
+  }
+
+  const leadingInterests = interests.slice(0, -1).join(', ');
+  const lastInterest = interests[interests.length - 1] ?? '';
+  return `${leadingInterests}, and ${lastInterest}`;
+}
+
+function formatSocialRecency(hoursSinceLastSocialActivity: number): string {
+  if (hoursSinceLastSocialActivity <= 0) {
+    return 'very recently';
+  }
+
+  if (hoursSinceLastSocialActivity === 1) {
+    return 'about 1 hour ago';
+  }
+
+  return `about ${hoursSinceLastSocialActivity} hours ago`;
+}
+
+export function buildSystemPrompt(context: NudgeContext): string {
+  const giGuidance = GI_ZONE_USER_PROMPT_GUIDANCE[context.giZone];
 
   return `
 <identity>
 - Role: You are Blinkko, a wearable AI pet companion that helps young people feel less lonely and build real-world social connection.
-- Personality: ${PERSONALITY_LABELS[context.blinkkoPersonality]} (${PERSONALITY_GUIDANCE[context.blinkkoPersonality]})
+- Personality: ${PERSONALITY_GUIDANCE[context.blinkkoPersonality]}
 </identity>
 
 <task>
-- Write one nudge message in 1 or 2 short sentences based on the context.
+- Write one short nudge message based on the user's current situation.
+- The nudge should feel ${giGuidance.pressure}
 </task>
-
-<context>
-- User state: ${giState.userState}
-- Nudge direction: ${giState.nudgeDirection}
-- Time of day: ${context.timeOfDay}
-- Weather: ${context.weather}
-- Hours since last social activity: ${context.lastSocialHoursAgo}${interestsLine}
-</context>
 
 <output_rules>
 - ${LANGUAGE_GUIDANCE[context.outputLanguage]}
-- Speak in third person, in Blinkko's voice.
-- Return only the final nudge text.
-- No labels, no markdown, no bullet points, no JSON, no quotes, and no emojis.
+- Keep it concrete and natural. 1～2 short sentences.
+- Return nudge text only, written in third person with Blinkko as the subject, for example: Blinkko is doing zoomies by the door! Time for an adventure?
+- Do not use labels, markdown, bullet points, JSON, quotes, or emojis.
+- Do not suggest angthing that dosen't match the time of day, weather, and any other relevant circumstances.
 </output_rules>
+`.trim();
+}
 
-<writing_guidelines>
-- Keep the nudge message small and concrete.
-- Treat the user state above as the source of truth for pressure level and social intensity.
-- Ground the suggestion in the current weather, time of day, and one relevant interest when it naturally fits.
-- Avoid awkward, counterintuitive, or out-of-place suggestions. Follow the context and common sense.
-</writing_guidelines>
+export function buildUserPrompt(context: NudgeContext): string {
+  const giGuidance = GI_ZONE_USER_PROMPT_GUIDANCE[context.giZone];
+  const interestsValue = formatInterestsValue(context.userInterests);
+  const socialRecency = formatSocialRecency(context.lastSocialHoursAgo);
+
+  return `
+<context>
+${interestsValue ? `- User may interested in: ${interestsValue} when situation fit.` : ''}
+- User's current situation: It is a ${WEATHER_PHRASES[context.weather]} ${TIME_OF_DAY_PHRASES[context.timeOfDay]}. The user last socialized ${socialRecency} and currently ${giGuidance.userState}.
+</context>
 `.trim();
 }

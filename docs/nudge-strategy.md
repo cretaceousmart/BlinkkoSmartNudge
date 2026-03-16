@@ -1,100 +1,32 @@
-# Blinkko Smart Nudge Strategy
+# Blinkko Smart Nudge 策略设计文档
 
-## 1. Prompt design and multilingual support
+## 1. Prompt 如何设计，为什么这样设计；如果支持中英双语会如何调整
 
-The prompt is built as one dynamic instruction block per request.
+我把每次调用拆成了 `system prompt` 和 `user prompt` 两部分。`system prompt` 负责定义 Blinkko 的身份、任务和输出规则，并用类似 XML 的结构去组织，例如 `<identity>`、`<task>`、`<output_rules>`；这样结构更清晰，也更符合常见的 Prompt Engineering 最佳实践。`user prompt` 则只承载本次请求中会变化的上下文，例如天气、时间、GI、上次社交时间和兴趣。
 
-That single prompt combines:
+这样设计主要有三个原因：
 
-- an identity block that includes Blinkko's stable role and the active personality mode
-- a task block that includes both the generation goal and the current app state
-- a context block that turns the current `glowIndex` and `giZone` into a direct user-state description for this request
-- a separate output-rules block for language and plain-text formatting
+- 精简：Prompt 采用动态拼接，只传入当前真正相关的信息，尽量不让无关内容进入输入，减少噪音和 token 消耗。
+- 稳定：Blinkko 的人格、GI 对应的语气强度、第三人称口吻和输出格式都固定在 `system prompt` 中，让模型更稳定地产出符合题目要求的 nudge。
+- 安全：用户可控内容不会进入 `system prompt`，而是放在 `user prompt` 中，与系统级规则分离，作为对 Prompt Injection 风险的一层基础隔离。
 
-### Why this design works
+在具体表达上，我没有把上下文字段机械地堆成参数表，而是把它们组织成一段更连贯的情境描述，让模型更容易把“时间、天气、社交间隔、GI 状态”理解成一个完整场景。这样更容易生成自然、具体、低推理成本的结果。
 
-- The model sees the exact current situation in one place instead of reconstructing intent across multiple prompt layers.
-- The task and runtime state stay coupled, so the model has less reason to drift into generic or invented suggestions.
-- GI is injected as the current user's state, so the model does not have to infer tone from an abstract policy statement.
-- The request stays compact while still keeping Blinkko's voice and guardrails clear.
+当前原型已经实现了基础的中英双语切换：保留同一套 Prompt 结构和策略逻辑，只切换 `output_rules` 中的语言要求，例如英文输出或简体中文输出。这样可以保证不同语言下 Blinkko 的人格、GI 语气映射和建议逻辑保持一致，只改变最终文案语言。
 
-### Tone policy
+## 2. 如果一天内要发送多次 nudge，如何避免重复和刷屏感
 
-- `S / A`: more upbeat and proactive
-- `B`: gentle and optional
-- `C`: soft encouragement with low pressure
-- `D`: quiet comfort and minimal nudging
+如果 Blinkko 需要在一天内多次发送 nudge，我会把这个问题拆成两部分处理：一部分是避免重复，另一部分是降低刷屏感。LLM 负责生成内容，但“发什么”和“多久发一次”应该由上层策略控制。
 
-The prompt also requires:
+- 避免重复：记录最近几次 nudge 的上下文和结果，例如当时的天气、时间、GI 区间、建议方向和关键词；下一次生成时，把这部分历史摘要带入 Prompt，并明确要求模型不要重复相同内容或过于相似的表达。这样可以减少连续出现同一类建议。
+- 降低刷屏感：核心是控制发送频率。我会根据 GI 区间设置不同的触达频率，GI 低时尽量少打扰，GI 高时可以更积极一些；同时加入 cooldown，避免短时间连续触达。如果用户连续忽略某类 nudge，也可以进一步降低这类内容的触达频率。
 
-- third-person Blinkko voice
-- 1 to 2 short sentences
-- concrete, situational advice
-- plain-text output with no labels or markdown
-- no commanding or judgmental language
-- avoidance of invented details or off-context suggestions
+## 3. 在移动端调用 LLM 时，如何处理延迟、网络不稳定和 token 成本控制
 
-### Multi-language support
+### 延迟和网络不稳定
 
-The take-home demo keeps the UI in English by default and exposes a lightweight `EN` / `中文` toggle in the message panel so the reviewer can compare prompt behavior across two output languages.
+对于移动端来说，延迟和网络波动本质上都是“请求不稳定”问题，所以我在原型里优先做的是让用户更早看到反馈，并且在失败时有明确兜底。当前实现里，默认优先走流式输出，这样用户不用等整段文案全部生成完才看到结果；同时我设置了 `10s` 超时，避免请求长时间挂起。对于网络错误、`408`、`429` 和 `5xx` 这类可恢复错误，会做有限重试；如果流式能力不可用，则会自动降级到非流式请求。若最终仍然失败，界面会保留上一次成功结果，并给出明确错误提示，而不是直接让页面进入空状态。
 
-To support more languages later, the same prompt structure can be preserved:
+### Token 成本控制
 
-- keep the same prompt structure
-- switch only the language guidance line
-- keep GI, personality, and runtime context logic unchanged
-
-That approach keeps Blinkko's persona stable across languages instead of maintaining separate prompt templates per locale.
-
-## 2. Avoiding repetition and notification fatigue
-
-The prototype currently keeps generation focused on the immediate task state and does not feed prior nudge history back into the runtime request.
-
-If Blinkko needed to send multiple nudges in one day, I would add a second delivery-policy layer on top of content generation:
-
-- per-zone daily caps
-- cooldown windows between nudges
-- preference learning from dismissed vs engaged nudges
-- variation across suggestion categories such as coffee, walk, reading, or reach-out
-- event-aware suppression, for example avoiding multiple nudges in a short window
-
-This combination prevents both content repetition and the feeling of being spammed.
-
-## 3. Mobile LLM latency, network reliability, and token cost control
-
-### Latency and weak network handling
-
-The prototype uses the following client-side protections:
-
-- 10 second request timeout
-- 1 retry for transient failures
-- retry only on network errors, `408`, `429`, and `5xx`
-- streaming output when available so the screen feels responsive earlier
-- fallback to a non-streaming JSON request if the runtime does not expose a readable stream
-- preserve the last successful nudge on screen even when a later request fails
-
-This keeps the UI understandable without building a larger offline system.
-
-### Token and cost control
-
-Because the input schema is fixed and small, I did not add pre-request token estimation. Instead, the prototype uses actual API usage returned by DashScope:
-
-- after each request, read `usage.total_tokens`
-- persist that usage locally by local calendar day
-- show a soft warning at `8000` tokens
-- disable generation at `12000` tokens for the day
-- keep the first-pass prompt stable and compact so the request body is easier to cache and reason about
-
-This is intentionally a demo-friendly controller rather than a production billing system.
-
-### Production follow-up
-
-In a real app, I would move LLM requests behind a backend and add:
-
-- centralized token accounting
-- key protection
-- model routing between faster and more capable models
-- caching for repeated contexts
-- server-side notification policy and deduplication
-
-That would reduce cost, improve security, and make the nudge policy easier to evolve.
+成本控制这部分，我主要结合当前已经实现的能力来做。第一层是尽量减少无效 token 消耗，也就是保持 Prompt 结构简洁、使用动态拼接，只传入当前请求真正相关的信息。第二层是基于模型返回的实际 `usage.total_tokens` 做本地统计，并按天累计到 `AsyncStorage` 中。当前原型已经设置了每日 `8000` token 的 soft limit 和 `12000` token 的 hard limit：到 soft limit 时给出提醒，到 hard limit 时直接禁止继续生成。这样做虽然是 demo 级别的控制方式，但已经可以比较直观地限制成本，并让 reviewer 看到这部分设计思路。

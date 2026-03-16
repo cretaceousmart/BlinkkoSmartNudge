@@ -17,6 +17,7 @@ export interface NudgeContext {
 }
 
 export interface NudgeResult {
+  reasoningSummary?: string;
   text: string;
   usageTotalTokens: number;
 }
@@ -28,4 +29,5 @@ export interface DailyTokenUsage {
 
 export interface NudgeRequestPayload {
   context: NudgeContext;
+  thinkingEnabled?: boolean;
 }

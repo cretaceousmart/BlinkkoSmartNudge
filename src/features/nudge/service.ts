@@ -2,20 +2,25 @@ import { fetch as expoFetch } from 'expo/fetch';
 
 import {
   DEFAULT_MODEL,
+  DEFAULT_REASONING_EFFORT,
+  DEFAULT_REASONING_SUMMARY,
   REQUEST_TIMEOUT_MS,
 } from './constants';
-import { buildNudgePrompt } from './prompt';
+import {
+  buildSystemPrompt,
+  buildUserPrompt,
+} from './prompt';
 import {
   describeResponseIssue,
+  extractReasoningSummaryFromEnvelope,
   extractTextFromEnvelope,
-  parseResponsesSseStream,
   ResponseEnvelope,
+  parseResponsesSseStream,
   StreamingUnsupportedError,
 } from './streaming';
 import { NudgeRequestPayload, NudgeResult } from './types';
 
-const DEFAULT_DASHSCOPE_BASE_URL =
-  'https://dashscope.aliyuncs.com/api/v2/apps/protocols/compatible-mode/v1';
+const DEFAULT_302AI_BASE_URL = 'https://api.302.ai/v1';
 
 class ApiError extends Error {
   status?: number;
@@ -31,35 +36,70 @@ class ApiError extends Error {
 
 interface GenerateNudgeArgs extends NudgeRequestPayload {
   onDelta?: (partialText: string) => void;
+  onReasoningSummaryDelta?: (partialSummaryText: string) => void;
 }
 
-interface DashScopeResponsesRequestBody {
+type SupportedReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh';
+type SupportedReasoningSummary = 'auto' | 'concise' | 'detailed' | 'none';
+
+interface ResponsesRequestBody {
   model: string;
   stream: boolean;
-  enable_thinking: boolean;
-  input: Array<{
-    role: 'user';
-    content: string;
-  }>;
+  instructions: string;
+  input: string;
+  reasoning: {
+    effort: SupportedReasoningEffort;
+    summary?: SupportedReasoningSummary;
+  };
 }
 
+const SUPPORTED_REASONING_EFFORTS: SupportedReasoningEffort[] = [
+  'none',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+];
+
 function getApiKey(): string | undefined {
-  return process.env.EXPO_PUBLIC_DASHSCOPE_API_KEY?.trim();
+  return process.env.EXPO_PUBLIC_302AI_API_KEY?.trim();
 }
 
 function getModel(): string {
-  return process.env.EXPO_PUBLIC_DASHSCOPE_MODEL?.trim() || DEFAULT_MODEL;
+  return process.env.EXPO_PUBLIC_302AI_MODEL?.trim() || DEFAULT_MODEL;
 }
 
-function getDashScopeBaseUrl(): string {
-  return (
-    process.env.EXPO_PUBLIC_DASHSCOPE_BASE_URL?.trim() ||
-    DEFAULT_DASHSCOPE_BASE_URL
-  ).replace(/\/+$/, '');
+function getReasoningEffort(): SupportedReasoningEffort {
+  const rawValue = process.env.EXPO_PUBLIC_302AI_REASONING_EFFORT?.trim().toLowerCase();
+
+  if (!rawValue) {
+    return DEFAULT_REASONING_EFFORT;
+  }
+
+  if (SUPPORTED_REASONING_EFFORTS.includes(rawValue as SupportedReasoningEffort)) {
+    return rawValue as SupportedReasoningEffort;
+  }
+
+  return DEFAULT_REASONING_EFFORT;
+}
+
+function get302AiBaseUrl(): string {
+  return (process.env.EXPO_PUBLIC_302AI_BASE_URL?.trim() || DEFAULT_302AI_BASE_URL)
+    .replace(/\/+$/, '');
 }
 
 function getResponsesEndpoint(): string {
-  return `${getDashScopeBaseUrl()}/responses`;
+  const baseUrl = get302AiBaseUrl();
+
+  if (baseUrl.endsWith('/responses')) {
+    return baseUrl;
+  }
+
+  if (baseUrl.endsWith('/v1')) {
+    return `${baseUrl}/responses`;
+  }
+
+  return `${baseUrl}/v1/responses`;
 }
 
 function buildRequestBody(
@@ -68,17 +108,24 @@ function buildRequestBody(
     model?: string;
     stream: boolean;
   },
-): DashScopeResponsesRequestBody {
+): ResponsesRequestBody {
+  const thinkingEnabled = payload.thinkingEnabled ?? true;
+  const reasoningEffort = thinkingEnabled ? getReasoningEffort() : 'none';
+  const reasoning = reasoningEffort === 'none' || DEFAULT_REASONING_SUMMARY === 'none'
+    ? {
+        effort: reasoningEffort,
+      }
+    : {
+        effort: reasoningEffort,
+        summary: DEFAULT_REASONING_SUMMARY,
+      };
+
   return {
     model: options.model ?? DEFAULT_MODEL,
     stream: options.stream,
-    enable_thinking: false,
-    input: [
-      {
-        role: 'user',
-        content: buildNudgePrompt(payload.context),
-      },
-    ],
+    instructions: buildSystemPrompt(payload.context),
+    input: buildUserPrompt(payload.context),
+    reasoning,
   };
 }
 
@@ -129,6 +176,7 @@ async function handleJsonResponse(response: Response): Promise<NudgeResult> {
   }
 
   return {
+    reasoningSummary: extractReasoningSummaryFromEnvelope(data) || undefined,
     text,
     usageTotalTokens: data.usage?.total_tokens ?? 0,
   };
@@ -136,13 +184,17 @@ async function handleJsonResponse(response: Response): Promise<NudgeResult> {
 
 async function requestOnce(
   payload: NudgeRequestPayload,
-  options: { onDelta?: (partialText: string) => void; stream: boolean },
+  options: {
+    onDelta?: (partialText: string) => void;
+    onReasoningSummaryDelta?: (partialSummaryText: string) => void;
+    stream: boolean;
+  },
 ): Promise<NudgeResult> {
   const apiKey = getApiKey();
 
   if (!apiKey) {
     throw new ApiError(
-      'Missing EXPO_PUBLIC_DASHSCOPE_API_KEY. Add it to .env.local before generating a nudge.',
+      'Missing EXPO_PUBLIC_302AI_API_KEY. Add it to .env.local before generating a nudge.',
       { retryable: false },
     );
   }
@@ -155,7 +207,7 @@ async function requestOnce(
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
-        ...(options.stream ? { Accept: 'text/event-stream' } : {}),
+        Accept: options.stream ? 'application/json, text/event-stream' : 'application/json',
       },
       body: JSON.stringify(buildRequestBody(payload, {
         model: getModel(),
@@ -172,7 +224,7 @@ async function requestOnce(
     }
 
     return options.stream
-      ? parseResponsesSseStream(response, options.onDelta)
+      ? parseResponsesSseStream(response, options.onDelta, options.onReasoningSummaryDelta)
       : handleJsonResponse(response);
   } finally {
     requestSignal.cleanup();
@@ -203,12 +255,13 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-export function hasConfiguredDashScopeKey(): boolean {
+export function hasConfigured302AiKey(): boolean {
   return Boolean(getApiKey());
 }
 
 export async function generateNudge({
   onDelta,
+  onReasoningSummaryDelta,
   ...payload
 }: GenerateNudgeArgs): Promise<NudgeResult> {
   const attempts = [
@@ -223,6 +276,7 @@ export async function generateNudge({
       try {
         return await requestOnce(payload, {
           onDelta: mode.stream ? onDelta : undefined,
+          onReasoningSummaryDelta: mode.stream ? onReasoningSummaryDelta : undefined,
           stream: mode.stream,
         });
       } catch (error) {

@@ -1,109 +1,58 @@
 # Blinkko Smart Nudge
 
-Single-screen Expo prototype for Blinkko's mobile developer take-home. The app takes structured context, calls Alibaba Cloud DashScope Responses API, and generates a short smart nudge in Blinkko's voice.
+## 技术选型
 
-## Why Expo + TypeScript
+- `Expo + React Native`：便于快速搭建可运行的移动端 demo，也符合题目的技术方向。
+- `TypeScript`：让上下文字段、状态管理和接口结构更清晰。
+- `OpenAI-compatible Responses API`：用于生成 nudge，当前通过 302AI中转接入 `gpt-5.4`。
+- `AsyncStorage`：用于保存本地轻量状态，例如每日 token 统计。
 
-- Expo keeps the setup lightweight and reviewer-friendly for a one-screen prototype.
-- TypeScript keeps prompt inputs, generation states, and storage boundaries explicit.
-- The architecture stays intentionally small: one feature folder, a few pure helpers, and a single page.
+## 架构设计
 
-## Tech Choices
+这个 repo 按“一个 prototype app 会持续扩展出多个 feature”的方式来组织代码结构；本次作业主要实现的是其中 `src/features/nudge/` 这一条功能线。这样页面、状态、Prompt 和 LLM 调用逻辑都可以收敛在同一个 feature 内，后续如果继续增加新 feature，也能保持清晰的边界和可维护性。
 
-- `Expo + React Native + TypeScript`
-- `DashScope Responses API` with `qwen3.5-plus` by default
-- `AsyncStorage` for local nudge history and daily token accounting
-- `@react-native-community/slider` for Glow Index adjustment
+主要分层如下：
 
-## Run Locally
+- 页面与 UI 渲染层：`NudgeScreen.tsx` 负责组织整个页面，`components/` 下的 `ContextForm.tsx` 和 `NudgeMessagePanel.tsx` 分别负责参数输入和结果展示。
+- 状态管理层：`hooks/useNudgeComposer.ts` 负责管理上下文编辑状态，`hooks/useNudgeGenerator.ts` 负责管理生成状态、错误状态和 token 统计。
+- Prompt 层：`prompt.ts` 负责把结构化上下文转换成发送给模型的提示词。
+- Service 层：`service.ts` 负责调用 LLM API，`streaming.ts` 负责处理流式返回、解析响应以及相关降级逻辑。
+- Storage 层：`storage.ts` 负责本地持久化轻量数据。
 
-1. Use Node `20.19.4` or newer.
-2. Install dependencies:
+## 本地运行方式
 
-   ```bash
-   npm install
-   ```
-
-3. Copy the env example and add a DashScope API key:
-
-   ```bash
-   cp .env.example .env.local
-   ```
-
-4. Set:
-
-   ```bash
-   EXPO_PUBLIC_DASHSCOPE_API_KEY=your_key_here
-   EXPO_PUBLIC_DASHSCOPE_MODEL=qwen3.5-plus
-   EXPO_PUBLIC_DASHSCOPE_BASE_URL=https://dashscope.aliyuncs.com/api/v2/apps/protocols/compatible-mode/v1
-   ```
-
-   If your DashScope key is issued for the international region, switch the base URL to:
-
-   ```bash
-   EXPO_PUBLIC_DASHSCOPE_BASE_URL=https://dashscope-intl.aliyuncs.com/api/v2/apps/protocols/compatible-mode/v1
-   ```
-
-5. Start Expo:
-
-   ```bash
-   npm run start
-   ```
-
-If your shell defaults to Node 18, switch to Node 20 first. On this machine that can be done with:
+环境要求：Node `20.19.4+`
 
 ```bash
-source ~/.nvm/nvm.sh && nvm use 20.19.4
+npm install
 ```
 
-## Architecture
+```bash
+cp .env.example .env.local
+```
 
-The implementation stays feature-first inside `src/features/nudge/`.
+在 `.env.local` 中填写：
 
-- `NudgeScreen.tsx`: feature-level screen container that wires the page together
-- `prompt.ts`: builds one dynamic prompt directly from the current app state
-- `service.ts`: calls DashScope, handles streaming, timeout, retry, and fallback to non-streaming
-- `storage.ts`: persists local daily token usage
-- `hooks/`: keeps feature hooks separate from the screen and leaf components
-- `components/`: keeps UI pieces small and presentation-focused
-- `src/theme/`: stores shared visual tokens outside any single feature
+```bash
+EXPO_PUBLIC_302AI_API_KEY=your_key_here
+EXPO_PUBLIC_302AI_MODEL=gpt-5.4
+EXPO_PUBLIC_302AI_BASE_URL=https://api.302.ai/v1
+EXPO_PUBLIC_302AI_REASONING_EFFORT=medium
+```
 
-`App.tsx` only wires the safe area provider and renders the single screen.
+```bash
+npm run start
+```
 
-## What Is Implemented
+然后按 Expo 提示在模拟器、真机或 Web 端预览。
 
-- Glow Index to GI Zone mapping
-- Compact GI value and GI zone display in the control surface
-- Context controls for all required inputs
-- Streaming nudge display with fallback to non-streaming JSON mode
-- Error state and loading state inside the fixed nudge message panel
-- Local token accounting with soft and hard demo limits, plus a test-only reset control
-- A single dynamic prompt built from the current structured app state
-- English-first demo flow with a lightweight `EN` / `中文` toggle in the message panel
+## 环境变量说明
 
-## What Is Intentionally Out Of Scope
+- `EXPO_PUBLIC_302AI_API_KEY`：API Key
+- `EXPO_PUBLIC_302AI_MODEL`：模型名称
+- `EXPO_PUBLIC_302AI_BASE_URL`：接口地址
+- `EXPO_PUBLIC_302AI_REASONING_EFFORT`：推理强度
 
-- Production-safe backend proxy for DashScope keys
-- Push notification scheduling or background delivery
-- BLE device integration
-- Full app localization
-- Formal automated test coverage beyond lightweight manual verification
+当前为了方便本地运行，项目直接在客户端读取环境变量调用接口。若用于正式产品，应改为通过后端或 proxy 转发请求。
 
-## Demo-Only Security Note
-
-This prototype reads `EXPO_PUBLIC_DASHSCOPE_API_KEY` on the client so the reviewer can run it quickly. That is acceptable for a take-home demo, but not for production. In a real app, the DashScope call should move behind a backend or serverless proxy to avoid exposing secrets in the mobile bundle.
-
-## Manual Review Checklist
-
-- Move Glow Index from `D` to `S` and confirm the tone changes.
-- Change weather or time of day and confirm the advice becomes more concrete.
-- Switch personality and confirm the writing style changes.
-- Toggle `EN` / `中文` in the message panel and confirm the next generation follows the selected language.
-- Confirm the token counter updates after each request and that `Clear` resets the local daily total.
-- Confirm the soft token warning and hard token lockout appear after repeated calls.
-
-## Submission Files
-
-- App source in this repository
-- Strategy document: `docs/nudge-strategy.md`
-- PDF brief retained at the repo root for reference
+设计文档见 [docs/nudge-strategy.md](/Users/cretaceous/JieLi/BlinkkoSmartNudge/docs/nudge-strategy.md)。
